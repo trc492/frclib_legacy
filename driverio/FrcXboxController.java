@@ -130,8 +130,8 @@ public class FrcXboxController extends TrcGameController
             buttonTypeMap.put(GAMEPAD_START, ButtonType.Start);
             buttonTypeMap.put(GAMEPAD_LSTICK_BTN, ButtonType.LeftStickButton);
             buttonTypeMap.put(GAMEPAD_RSTICK_BTN, ButtonType.RightStickButton);
-            super.init();
         }
+        super.init();
     }   //FrcXboxController
 
     /**

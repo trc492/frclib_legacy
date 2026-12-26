@@ -727,8 +727,11 @@ public abstract class FrcRobot extends RobotBase
             byte[] buff = new byte[256];
             Process proc = Runtime.getRuntime().exec("hostname");
             InputStream inStream = proc.getInputStream();
-            inStream.read(buff, 0, buff.length);
-            hostName = new String(buff);
+            int length = inStream.read(buff, 0, buff.length);
+            if (length > 0)
+            {
+                hostName = new String(buff, 0, length).trim();
+            }
         }
         catch(IOException e)
         {

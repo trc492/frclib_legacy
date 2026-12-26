@@ -39,6 +39,7 @@ import trclib.timer.TrcTimer;
 public class FrcPdp extends PowerDistribution
 {
     private static final String moduleName = FrcPdp.class.getSimpleName();
+    private static final long TASK_INTERVAL_MS = 20;    //in msec
 
     /**
      * This class contains the info of a PDP channel.
@@ -113,7 +114,7 @@ public class FrcPdp extends PowerDistribution
 
                 lastTimestamp = TrcTimer.getCurrentTime();
             }
-            energyUsedTaskObj.registerTask(TrcTaskMgr.TaskType.STANDALONE_TASK);
+            energyUsedTaskObj.registerTask(TrcTaskMgr.TaskType.STANDALONE_TASK, TASK_INTERVAL_MS);
         }
         else
         {
