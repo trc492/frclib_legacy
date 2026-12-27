@@ -141,7 +141,7 @@ public class FrcCanandmag extends Canandmag implements TrcEncoder
     @Override
     public double getScaledVelocity()
     {
-        return super.getVelocity() * scale;
+        return sign * super.getVelocity() * scale;
     }   //getScaledVelocity
 
     /**

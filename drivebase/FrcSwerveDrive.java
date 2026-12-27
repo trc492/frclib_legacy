@@ -58,6 +58,9 @@ public class FrcSwerveDrive extends TrcSwerveDrive implements TrcDriveBaseOdomet
     private final double maxDriveSpeed; // in m/s
     private final double maxTurnSpeed;  // in rad/s
     private final SwerveDriveOdometry odometry;
+    // The odometry is updated on the IO thread, vision measurements are added and the pose is set and read on other
+    // threads. The WPILib odometry and pose estimator are not thread safe, so this guards them and the poses.
+    private final Object poseLock = new Object();
     private Pose2d currentPose = new Pose2d();
     private TrcPose2D trcPose = new TrcPose2D();
     // Robot Estimated Pose fused with Vision.
@@ -157,7 +160,7 @@ public class FrcSwerveDrive extends TrcSwerveDrive implements TrcDriveBaseOdomet
      */
     public TrcPose2D getEstimatedRobotPose()
     {
-        return trcPose;
+        return getPosition();
     }   //getEstimatedRobotPose
 
     // Enable this only if:
@@ -286,10 +289,13 @@ public class FrcSwerveDrive extends TrcSwerveDrive implements TrcDriveBaseOdomet
             }
 
             success = true;
-            poseEstimator.addVisionMeasurement(
-                estimatedVisionPose,
-                robotEstimatedInfo.pipelineResult.getTimestampSeconds(),
-                VecBuilder.fill(xyStdDev, xyStdDev, thetaStdDev));
+            synchronized (poseLock)
+            {
+                poseEstimator.addVisionMeasurement(
+                    estimatedVisionPose,
+                    robotEstimatedInfo.pipelineResult.getTimestampSeconds(),
+                    VecBuilder.fill(xyStdDev, xyStdDev, thetaStdDev));
+            }
             // poseEstimator.setVisionMeasurementStdDevs(VecBuilder.fill(xyStdDev, xyStdDev, thetaStdDev));
             // poseEstimator.addVisionMeasurement(
             //     estimatedVisionPose, robotEstimatedInfo.pipelineResult.getTimestampSeconds());
@@ -472,7 +478,11 @@ public class FrcSwerveDrive extends TrcSwerveDrive implements TrcDriveBaseOdomet
             {
                 Rotation2d currentAngle = Rotation2d.fromDegrees(swerveModules[i].getSteerAngle());
                 states[i].optimize(currentAngle);
-                states[i].cosineScale(currentAngle);
+                // A timed drive is commanded only once: nothing would raise the speed again as the wheels turn.
+                if (driveTime == 0.0)
+                {
+                    states[i].cosineScale(currentAngle);
+                }
             }
             // Desaturate to prevent exceeding max speed
             SwerveDriveKinematics.desaturateWheelSpeeds(states, maxDriveSpeed);
@@ -557,30 +567,32 @@ public class FrcSwerveDrive extends TrcSwerveDrive implements TrcDriveBaseOdomet
         Rotation2d gyroRot = Rotation2d.fromDegrees(gyroYawDeg);
         SwerveModulePosition[] positions = getModulePositions();
 
-        if (poseEstimator != null)
+        synchronized (poseLock)
         {
-            try
+            if (poseEstimator != null)
             {
-                poseEstimator.update(gyroRot, positions);
-                currentPose = poseEstimator.getEstimatedPosition();
+                try
+                {
+                    poseEstimator.update(gyroRot, positions);
+                    currentPose = poseEstimator.getEstimatedPosition();
+                }
+                catch (Exception e)
+                {
+                    tracer.traceErr(
+                        moduleName,
+                        "PoseEstimator.update() failed, use previous pose this cycle.\nError: " + e.getMessage());
+                }
             }
-            catch (Exception e)
+            else
             {
-                tracer.traceErr(
-                    moduleName,
-                    "PoseEstimator.update() failed, use previous pose this cycle.\nError: " + e.getMessage());
                 currentPose = odometry.update(gyroRot, positions);
             }
-        }
-        else
-        {
-            currentPose = odometry.update(gyroRot, positions);
-        }
 
-        trcPose.x = Units.metersToInches(currentPose.getX());
-        trcPose.y = Units.metersToInches(currentPose.getY());
-        trcPose.angle = currentPose.getRotation().getDegrees();
-        tracer.traceDebug(moduleName, "Odometry: " + trcPose + ", gyro=" + gyroYawDeg);
+            trcPose.x = Units.metersToInches(currentPose.getX());
+            trcPose.y = Units.metersToInches(currentPose.getY());
+            trcPose.angle = currentPose.getRotation().getDegrees();
+            tracer.traceDebug(moduleName, "Odometry: " + trcPose + ", gyro=" + gyroYawDeg);
+        }
     }   //updateCache
 
     /**
@@ -600,7 +612,10 @@ public class FrcSwerveDrive extends TrcSwerveDrive implements TrcDriveBaseOdomet
     @Override
     public TrcPose2D getPosition()
     {
-        return trcPose.clone();
+        synchronized (poseLock)
+        {
+            return trcPose.clone();
+        }
     }   //getPosition
 
     /**
@@ -616,15 +631,19 @@ public class FrcSwerveDrive extends TrcSwerveDrive implements TrcDriveBaseOdomet
         SwerveModulePosition[] pos = getModulePositions();
         Rotation2d gyroRot = getGyroRotation();
 
-        odometry.resetPosition(gyroRot, pos, pose2d);
-
-        if (poseEstimator != null)
+        synchronized (poseLock)
         {
-            poseEstimator.resetPosition(gyroRot, pos, pose2d);
-            // estimatedPoseInitialized = true;
+            odometry.resetPosition(gyroRot, pos, pose2d);
+
+            if (poseEstimator != null)
+            {
+                poseEstimator.resetPosition(gyroRot, pos, pose2d);
+                // estimatedPoseInitialized = true;
+            }
+            // Update cached TrcLib pose
+            currentPose = pose2d;
+            trcPose = pose.clone();
         }
-        // Update cached TrcLib pose
-        trcPose = pose.clone();
     }   //setPosition
 
     /**
