@@ -92,7 +92,8 @@ public class FrcXboxController extends TrcGameController
     private static final double DEF_DEADBAND_THRESHOLD = 0.15;
     private static HashMap<Integer, ButtonType> buttonTypeMap = null;
     public final XboxController gamepad;
-    private final TrcTimer rumbleTimer;
+    // Each rumble motor has its own timer, so they can run at the same time.
+    private final TrcTimer[] rumbleTimers = new TrcTimer[RumbleType.values().length];
     private ButtonEventHandler buttonEventHandler = null;
     private int leftXSign = 1, leftYSign = 1;
     private int rightXSign = 1, rightYSign = 1;
@@ -108,7 +109,10 @@ public class FrcXboxController extends TrcGameController
     {
         super(instanceName, deadbandThreshold);
         this.gamepad = new XboxController(port);
-        this.rumbleTimer = new TrcTimer(instanceName + ".rumbleTimer");
+        for (RumbleType type: RumbleType.values())
+        {
+            rumbleTimers[type.ordinal()] = new TrcTimer(instanceName + ".rumbleTimer." + type);
+        }
         if (buttonTypeMap == null)
         {
             buttonTypeMap = new HashMap<>();
@@ -424,7 +428,7 @@ public class FrcXboxController extends TrcGameController
         gamepad.setRumble(type, strength);
         if (duration > 0.0)
         {
-            rumbleTimer.set(duration, this::rumbleExpired, type);
+            rumbleTimers[type.ordinal()].set(duration, this::rumbleExpired, type);
         }
     }   //setRumble
 

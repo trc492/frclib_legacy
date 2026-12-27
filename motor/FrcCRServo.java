@@ -22,8 +22,9 @@
 
 package frclib.motor;
 
+import edu.wpi.first.wpilibj.PWM;
 import edu.wpi.first.wpilibj.RobotController;
-import edu.wpi.first.wpilibj.motorcontrol.PWMVictorSPX;
+import edu.wpi.first.wpilibj.motorcontrol.PWMMotorController;
 import trclib.controller.TrcPidController;
 import trclib.motor.TrcMotor;
 
@@ -35,10 +36,37 @@ import trclib.motor.TrcMotor;
  */
 public class FrcCRServo extends TrcMotor
 {
-    // WPILib doesn't have a CRServo class unless you configure Servo class specifically for CR Servos. To avoid
-    // this complication, we will treat a CRServo as a motor connected to a PWMVictorSPX. It will initialize the
-    // FPGA to generate the correct PWM pulse width to control the CR Servo.
-    private final PWMVictorSPX pwmMotor;
+    /**
+     * This class generates the servo pulses. WPILib's motor controller classes don't fit because they send shorter
+     * pulses at a higher rate than a servo expects.
+     */
+    private static class ServoController extends PWMMotorController
+    {
+        // Same pulse range and period as the WPILib Servo class.
+        private static final int MIN_PULSE_WIDTH_US = 600;
+        private static final int CENTER_PULSE_WIDTH_US = 1500;
+        private static final int MAX_PULSE_WIDTH_US = 2400;
+
+        /**
+         * Constructor: Creates an instance of the object.
+         *
+         * @param pwmChannel specifies the PWM channel the servo is connected to.
+         */
+        private ServoController(int pwmChannel)
+        {
+            super("CRServo", pwmChannel);
+            // No deadband: the servo has its own around the center.
+            m_pwm.setBoundsMicroseconds(
+                MAX_PULSE_WIDTH_US, CENTER_PULSE_WIDTH_US, CENTER_PULSE_WIDTH_US, CENTER_PULSE_WIDTH_US,
+                MIN_PULSE_WIDTH_US);
+            // 4 times the 5 msec period: 20 msec.
+            m_pwm.setPeriodMultiplier(PWM.PeriodMultiplier.k4X);
+            m_pwm.setSpeed(0.0);
+            m_pwm.setZeroLatch();
+        }   //ServoController
+    }   //class ServoController
+
+    private final ServoController pwmMotor;
     private double sign = 1.0;
 
     /**
@@ -51,7 +79,7 @@ public class FrcCRServo extends TrcMotor
     public FrcCRServo(String instanceName, int pwmChannel, TrcMotor.ExternalSensors sensors)
     {
         super(instanceName, sensors);
-        pwmMotor = new PWMVictorSPX(pwmChannel);
+        pwmMotor = new ServoController(pwmChannel);
     }   //FrcCRServo
 
     /**

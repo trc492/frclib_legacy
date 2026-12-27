@@ -251,6 +251,7 @@ public class FrcCANSparkMax extends TrcMotor
     @Override
     public void resetFactoryDefault()
     {
+        prevPowerLimit = null;
         initConfig();
         recordResponseCode(
             "resetFactoryDefault",
@@ -578,7 +579,15 @@ public class FrcCANSparkMax extends TrcMotor
             // Only relative encoder allows reset its position.
             if (absoluteEncoder != null)
             {
-                config.absoluteEncoder.zeroOffset(absoluteEncoder.getPosition());
+                // Move the zero offset in use by the difference between the current and the new position in rotations.
+                // The offset is for an encoder that is not inverted, so an inverted one moves it the other way.
+                double positionChange = (absoluteEncoder.getPosition() - position)/
+                                        motor.configAccessor.absoluteEncoder.getPositionConversionFactor();
+                double newOffset = motor.configAccessor.absoluteEncoder.getZeroOffset() +
+                                   (motor.configAccessor.absoluteEncoder.getInverted()?
+                                        -positionChange: positionChange);
+                // The offset must be at least 0 and less than 1 rotation.
+                config.absoluteEncoder.zeroOffset(newOffset - Math.floor(newOffset));
                 recordResponseCode(
                     "absEncoderReset",
                     motor.configure(config, ResetMode.kNoResetSafeParameters, PersistMode.kPersistParameters));
@@ -692,7 +701,7 @@ public class FrcCANSparkMax extends TrcMotor
     @Override
     public void setMotorPosition(double position, Double powerLimit, double velocity, double feedForward)
     {
-        if (powerLimit != null && powerLimit != prevPowerLimit)
+        if (powerLimit != null && !powerLimit.equals(prevPowerLimit))
         {
             config.closedLoop.outputRange(-powerLimit, powerLimit, PIDSLOT_POSITION);
             recordResponseCode(

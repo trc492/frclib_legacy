@@ -202,6 +202,7 @@ public abstract class FrcCANPhoenix5Controller<T extends BaseTalon> extends TrcM
     @Override
     public void resetFactoryDefault()
     {
+        prevPowerLimit = null;
         recordResponseCode("configFactoryDefault", motor.configFactoryDefault());
         readConfig();
     }   //resetFactoryDefault
@@ -589,7 +590,7 @@ public abstract class FrcCANPhoenix5Controller<T extends BaseTalon> extends TrcM
     @Override
     public void setMotorPosition(double position, Double powerLimit, double velocity, double feedForward)
     {
-        if (powerLimit != null && powerLimit != prevPowerLimit)
+        if (powerLimit != null && !powerLimit.equals(prevPowerLimit))
         {
             motor.configClosedLoopPeakOutput(PIDSLOT_POSITION, powerLimit);
             prevPowerLimit = powerLimit;

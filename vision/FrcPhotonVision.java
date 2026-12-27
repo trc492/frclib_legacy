@@ -566,12 +566,14 @@ public class FrcPhotonVision extends PhotonCamera
                 {
                     Collections.sort(targets, comparator);
                 }
+                Transform3d robotToCam = getRobotToCamera();
+
                 detectedObjs = new DetectedObject[targets.size()];
                 for (int i = 0; i < targets.size(); i++)
                 {
                     PhotonTrackedTarget target = targets.get(i);
                     detectedObjs[i] = new DetectedObject(
-                        result, target, robotToCamera, getRobotEstimatedPose(target, robotToCamera));
+                        result, target, robotToCam, getRobotEstimatedPose(target, robotToCam));
                     tracer.traceDebug(instanceName, "[" + i + "] DetectedObj=" + detectedObjs[i]);
                 }
             }
@@ -611,8 +613,9 @@ public class FrcPhotonVision extends PhotonCamera
                 {
                     bestTarget = result.getBestTarget();
                 }
+                Transform3d robotToCam = getRobotToCamera();
                 bestDetectedObj = new DetectedObject(
-                    result, bestTarget, robotToCamera, getRobotEstimatedPose(bestTarget, robotToCamera));
+                    result, bestTarget, robotToCam, getRobotEstimatedPose(bestTarget, robotToCam));
             }
         }
 
@@ -668,8 +671,9 @@ public class FrcPhotonVision extends PhotonCamera
                             Collections.sort(matchedTargets, comparator);
                         }
                         PhotonTrackedTarget bestTarget = matchedTargets.get(0);
+                        Transform3d robotToCam = getRobotToCamera();
                         detectedAprilTag = new DetectedObject(
-                            result, bestTarget, robotToCamera, getRobotEstimatedPose(bestTarget, robotToCamera));
+                            result, bestTarget, robotToCam, getRobotEstimatedPose(bestTarget, robotToCam));
                         tracer.traceDebug(instanceName, "DetectedAprilTag=" + detectedAprilTag);
                     }
                 }

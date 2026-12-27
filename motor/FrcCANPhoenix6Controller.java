@@ -251,6 +251,7 @@ public abstract class FrcCANPhoenix6Controller<T extends CoreTalonFX> extends Tr
     @Override
     public void resetFactoryDefault()
     {
+        prevPowerLimit = null;
         // Create a new TalonFX config which will contain all factory default configurations and apply it.
         talonFxConfigs = new TalonFXConfiguration();
         recordResponseCode("resetFactoryDefault", motor.getConfigurator().apply(talonFxConfigs));
@@ -453,8 +454,6 @@ public abstract class FrcCANPhoenix6Controller<T extends CoreTalonFX> extends Tr
     @Override
     public boolean isMotorRevLimitSwitchActive()
     {
-        recordResponseCode(
-            "isMotorRevLimitSwitchActive", motor.getConfigurator().refresh(talonFxConfigs.HardwareLimitSwitch));
         return (talonFxConfigs.HardwareLimitSwitch.ReverseLimitType.equals(ReverseLimitTypeValue.NormallyClosed)) ^
                (motor.getReverseLimit().getValue().equals(ReverseLimitValue.ClosedToGround));
     }   //isMotorRevLimitSwitchActive
@@ -467,8 +466,6 @@ public abstract class FrcCANPhoenix6Controller<T extends CoreTalonFX> extends Tr
     @Override
     public boolean isMotorFwdLimitSwitchActive()
     {
-        recordResponseCode(
-            "isMotorFwdLimitSwitchActive", motor.getConfigurator().refresh(talonFxConfigs.HardwareLimitSwitch));
         return (talonFxConfigs.HardwareLimitSwitch.ForwardLimitType.equals(ForwardLimitTypeValue.NormallyClosed)) ^
                (motor.getForwardLimit().getValue().equals(ForwardLimitValue.ClosedToGround));
     }   //isMotorFwdLimitSwitchActive
@@ -700,7 +697,7 @@ public abstract class FrcCANPhoenix6Controller<T extends CoreTalonFX> extends Tr
     @Override
     public void setMotorPosition(double position, Double powerLimit, double velocity, double feedForward)
     {
-        if (powerLimit != null && powerLimit != prevPowerLimit)
+        if (powerLimit != null && !Double.valueOf(Math.abs(powerLimit)).equals(prevPowerLimit))
         {
             // Set power limits only if provided and it's different from previous limit.
             // This is because "apply" configuration is blocking and expensive. We can't keep changing power limit
@@ -708,8 +705,6 @@ public abstract class FrcCANPhoenix6Controller<T extends CoreTalonFX> extends Tr
             powerLimit = Math.abs(powerLimit);
             talonFxConfigs.MotorOutput.PeakForwardDutyCycle = powerLimit;
             talonFxConfigs.MotorOutput.PeakReverseDutyCycle = -powerLimit;
-            // TODO: Revisit this because it will give us an error:
-            // "Do not apply or refresh configs periodically, as configs are blocking"
             recordResponseCode("setMotorPositionPowerLimit", motor.getConfigurator().apply(talonFxConfigs.MotorOutput));
             prevPowerLimit = powerLimit;
         }
