@@ -42,13 +42,14 @@ public class FrcMatchInfo
     public final String gameSpecificMessage;
 
     /**
-     * This method returns the FRC match info. If none exists, it will create the FrcMatchInfo object.
+     * This method returns the FRC match info. While the FMS is attached, it is read again every time because the robot
+     * program may keep running until the next match. If the FMS connection is lost, it returns the last one.
      *
      * @return match info.
      */
     public static FrcMatchInfo getMatchInfo()
     {
-        if (matchInfo == null || matchInfo.eventName == null)
+        if (matchInfo == null || matchInfo.eventName == null || DriverStation.isFMSAttached())
         {
             matchInfo = new FrcMatchInfo();
         }

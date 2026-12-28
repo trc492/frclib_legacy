@@ -330,11 +330,13 @@ public class FrcPhotonVision extends PhotonCamera
     public interface CameraLocation
     {
         /**
-         * This method returns the dynamic robot to camera Transform3d.
+         * This method returns the robot to camera Transform3d at the given time. A camera frame is processed some
+         * time after it was taken, so the camera may have moved since.
          *
+         * @param timestamp specifies the time the camera frame was taken in seconds.
          * @return robot to camera transform3d.
          */
-        Transform3d getRobotToCamera();
+        Transform3d getRobotToCamera(double timestamp);
     }   //interface CameraLocation
 
     protected final TrcDbgTrace tracer;
@@ -386,13 +388,14 @@ public class FrcPhotonVision extends PhotonCamera
     }   //toString
 
     /**
-     * This method returns the robot to camera Transform3d.
+     * This method returns the robot to camera Transform3d at the given time.
      *
+     * @param timestamp specifies the time the camera frame was taken in seconds.
      * @return robot to camera transform3d.
      */
-    public Transform3d getRobotToCamera()
+    public Transform3d getRobotToCamera(double timestamp)
     {
-        return cameraLocation != null? cameraLocation.getRobotToCamera(): robotToCamera;
+        return cameraLocation != null? cameraLocation.getRobotToCamera(timestamp): robotToCamera;
     }   //getRobotToCamera
 
     /**
@@ -543,7 +546,7 @@ public class FrcPhotonVision extends PhotonCamera
 
             if (result.hasTargets())
             {
-                Transform3d robotToCam = getRobotToCamera();
+                Transform3d robotToCam = getRobotToCamera(result.getTimestampSeconds());
 
                 detectedTargets = new ArrayList<>();
                 for (PhotonTrackedTarget target: result.getTargets())
@@ -604,7 +607,7 @@ public class FrcPhotonVision extends PhotonCamera
                 double timestamp = result.getTimestampSeconds();
                 List<PhotonTrackedTarget> targets = result.getTargets();
                 ArrayList<TargetInfo> matchedTags = new ArrayList<>();
-                Transform3d robotToCam = getRobotToCamera();
+                Transform3d robotToCam = getRobotToCamera(timestamp);
 
                 tracer.traceDebug(
                     instanceName, "[%d]: timestamp=%.6f, latency=%.6f, numTargets=%d",
@@ -707,10 +710,9 @@ public class FrcPhotonVision extends PhotonCamera
     /**
      * This method uses the PhotonVision MultiTag Pose Estimator to get an estimated field transform of the robot.
      *
-     * @param robotToCamera specifies the Transform3d position of the camera from the robot center.
      * @return robot estimated info, can be null if not provided.
      */
-    public RobotEstimatedInfo getRobotEstimatedInfo(Transform3d robotToCamera)
+    public RobotEstimatedInfo getRobotEstimatedInfo()
     {
         RobotEstimatedInfo robotEstimatedInfo = null;
         double startTime = TrcTimer.getCurrentTime();
@@ -741,8 +743,10 @@ public class FrcPhotonVision extends PhotonCamera
 
             if (multiTagResult != null)
             {
+                Transform3d robotToCam = getRobotToCamera(result.getTimestampSeconds());
+
                 robotEstimatedInfo = new RobotEstimatedInfo(
-                    result, multiTagResult, multiTagResult.estimatedPose.best.plus(robotToCamera.inverse()));
+                    result, multiTagResult, multiTagResult.estimatedPose.best.plus(robotToCam.inverse()));
                 tracer.traceDebug(
                     instanceName, "MultiTagIDs=%s, robotEstimatedInfo=%s",
                     multiTagResult.fiducialIDsUsed, robotEstimatedInfo);
@@ -756,12 +760,11 @@ public class FrcPhotonVision extends PhotonCamera
      * This method uses the PhotonVision MultiTag Pose Estimator to get an estimated absolute field position of
      * the robot.
      *
-     * @param robotToCamera specifies the Transform3d position of the camera from the robot center.
      * @return absolute robot field position, can be null if not provided.
      */
-    public TrcPose2D getRobotEstimatedPose(Transform3d robotToCamera)
+    public TrcPose2D getRobotEstimatedPose()
     {
-        RobotEstimatedInfo robotEstimatedInfo = getRobotEstimatedInfo(robotToCamera);
+        RobotEstimatedInfo robotEstimatedInfo = getRobotEstimatedInfo();
         return robotEstimatedInfo != null?
             projectTo2d(robotEstimatedInfo.estimatedTransform.getTranslation(),
                         robotEstimatedInfo.estimatedTransform.getRotation()): null;

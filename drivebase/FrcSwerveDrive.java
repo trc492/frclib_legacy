@@ -31,7 +31,6 @@ import edu.wpi.first.math.estimator.SwerveDrivePoseEstimator;
 import edu.wpi.first.math.geometry.Pose2d;
 import edu.wpi.first.math.geometry.Pose3d;
 import edu.wpi.first.math.geometry.Rotation2d;
-import edu.wpi.first.math.geometry.Transform3d;
 import edu.wpi.first.math.geometry.Translation2d;
 import edu.wpi.first.math.kinematics.ChassisSpeeds;
 import edu.wpi.first.math.kinematics.SwerveDriveKinematics;
@@ -170,13 +169,31 @@ public class FrcSwerveDrive extends TrcSwerveDrive implements TrcDriveBaseOdomet
     private static final boolean compensateForDistance = false;
 
     /**
-     * This method is called periodically to update robot estimated pose from vision.
+     * This method is called periodically to update robot estimated pose from vision. The pose estimator blends each
+     * measurement with the odometry, so a pose error is removed gradually over several measurements.
      *
-     * return true if vision update was successful, false if vision does not see AprilTag.
+     * @return true if vision update was successful, false if vision does not see AprilTag.
      */
     public boolean visionUpdate()
     {
+        return visionUpdate(false);
+    }   //visionUpdate
+
+    /**
+     * This method is called to update robot estimated pose from vision.
+     *
+     * @param overwritePose specifies true to set the robot pose to the best vision measurement (most AprilTags, then
+     *        the closest) so the whole pose error is removed at once, false to blend all measurements with the
+     *        odometry.
+     * @return true if vision update was successful, false if vision does not see AprilTag.
+     */
+    public boolean visionUpdate(boolean overwritePose)
+    {
         boolean success = false;
+        Pose2d bestPose = null;
+        double bestTimestamp = 0.0;
+        int bestNumTags = 0;
+        double bestDistance = 0.0;
         // Pose2d currEstimatedPose = poseEstimator.getEstimatedPosition();
         // TrcDbgTrace tracer = TrcDbgTrace.getGlobalTracer();
 
@@ -184,8 +201,7 @@ public class FrcSwerveDrive extends TrcSwerveDrive implements TrcDriveBaseOdomet
         {
             if (photonCamera == null) continue;
 
-            Transform3d robotToCamera = photonCamera.getRobotToCamera();
-            RobotEstimatedInfo robotEstimatedInfo = photonCamera.getRobotEstimatedInfo(robotToCamera);
+            RobotEstimatedInfo robotEstimatedInfo = photonCamera.getRobotEstimatedInfo();
             if (robotEstimatedInfo == null) continue;
 
             List<PhotonTrackedTarget> targets = robotEstimatedInfo.pipelineResult.getTargets();
@@ -206,6 +222,15 @@ public class FrcSwerveDrive extends TrcSwerveDrive implements TrcDriveBaseOdomet
                 // if (bestTarget == null || bestTarget.getPoseAmbiguity() > 0.25) continue;
             }
 
+            double avgDistance = 0.0;
+            for (PhotonTrackedTarget t : targets)
+            {
+                avgDistance += t.getBestCameraToTarget()
+                                .getTranslation()
+                                .getNorm();
+            }
+            avgDistance /= targets.size();
+
             // -------------------------------
             // Final covariance model (stable + bounded)
             // -------------------------------
@@ -220,14 +245,6 @@ public class FrcSwerveDrive extends TrcSwerveDrive implements TrcDriveBaseOdomet
             }
             else if (compensateForDistance)
             {
-                double avgDistance = 0.0;
-                for (PhotonTrackedTarget t : targets)
-                {
-                    avgDistance += t.getBestCameraToTarget()
-                                    .getTranslation()
-                                    .getNorm();
-                }
-                avgDistance /= targets.size();
                 // Single-tag uncertainty increases with distance
                 xyStdDev = 0.15 + avgDistance * 0.1;
                 // xyStdDev = 0.12 + avgDistance * 0.08;
@@ -289,6 +306,18 @@ public class FrcSwerveDrive extends TrcSwerveDrive implements TrcDriveBaseOdomet
             }
 
             success = true;
+            if (overwritePose)
+            {
+                if (numTagsUsed > bestNumTags || numTagsUsed == bestNumTags && avgDistance < bestDistance)
+                {
+                    bestPose = estimatedVisionPose;
+                    bestTimestamp = visionTimestamp;
+                    bestNumTags = numTagsUsed;
+                    bestDistance = avgDistance;
+                }
+                continue;
+            }
+
             synchronized (poseLock)
             {
                 poseEstimator.addVisionMeasurement(
@@ -301,8 +330,37 @@ public class FrcSwerveDrive extends TrcSwerveDrive implements TrcDriveBaseOdomet
             //     estimatedVisionPose, robotEstimatedInfo.pipelineResult.getTimestampSeconds());
         }
 
+        if (bestPose != null)
+        {
+            overwritePose(bestPose, bestTimestamp);
+        }
+
         return success;
     }   //visionUpdate
+
+    /**
+     * This method sets the robot pose to the given vision pose. The vision pose is where the robot was when the frame
+     * was taken, so it is advanced by the robot's movement since then.
+     *
+     * @param visionPose specifies the robot field pose at frame time, in meters.
+     * @param timestamp specifies the time the frame was captured in seconds.
+     */
+    private void overwritePose(Pose2d visionPose, double timestamp)
+    {
+        synchronized (poseLock)
+        {
+            TrcPose2D prevPose = trcPose.clone();
+            Pose2d robotPose = poseEstimator.getEstimatedPosition();
+            Pose2d framePose = poseEstimator.sampleAt(timestamp).orElse(robotPose);
+
+            currentPose = visionPose.plus(robotPose.minus(framePose));
+            poseEstimator.resetPose(currentPose);
+            trcPose.x = Units.metersToInches(currentPose.getX());
+            trcPose.y = Units.metersToInches(currentPose.getY());
+            trcPose.angle = currentPose.getRotation().getDegrees();
+            tracer.traceInfo(moduleName, "Overwrite pose with vision: %s->%s", prevPose, trcPose);
+        }
+    }   //overwritePose
     // public boolean visionUpdate()
     // {
     //     boolean success = false;
@@ -647,9 +705,9 @@ public class FrcSwerveDrive extends TrcSwerveDrive implements TrcDriveBaseOdomet
     }   //setPosition
 
     /**
-     * This method returns the DriveBase velocity.
+     * This method returns the DriveBase velocity in the field frame, the same frame as the DriveBase position.
      *
-     * @return DriveBase velocity.
+     * @return DriveBase velocity in the field frame.
      */
     @Override
     public TrcPose2D getVelocity()
@@ -668,7 +726,8 @@ public class FrcSwerveDrive extends TrcSwerveDrive implements TrcDriveBaseOdomet
         double yVel = Units.metersToInches(speeds.vyMetersPerSecond);
         double turnVel = Math.toDegrees(speeds.omegaRadiansPerSecond);
 
-        return new TrcPose2D(xVel, yVel, turnVel);
+        // The modules give the velocity in the robot frame, rotate it into the field frame.
+        return new TrcPose2D(xVel, yVel, turnVel).rotate(getPosition().angle);
     }   //getVelocity
 
 }   //class FrcSwerveDrive
