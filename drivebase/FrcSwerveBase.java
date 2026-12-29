@@ -552,7 +552,8 @@ public class FrcSwerveBase extends FrcRobotBase
      * read at the next startup, and applies them right away. In SyncToMotorEncoder mode the steer motors are synced
      * to the steer encoders at startup, so the new zeros take effect on the steer motors at the next startup.
      *
-     * @return true if the zeros were saved and applied, false if no sample was taken (nothing is saved).
+     * @return true if the zeros were saved and applied, false if no sample was taken (nothing is applied) or the zeros
+     *         could not be saved.
      */
     public boolean stopSteeringCalibration()
     {
@@ -563,12 +564,22 @@ public class FrcSwerveBase extends FrcRobotBase
         steerZeroCalibrationCount = 0;
         if (success)
         {
-            saveSteeringCalibrationData(zeros);
+            boolean saved = saveSteeringCalibrationData(zeros);
             for (int i = 0; i < zeros.length; i++)
             {
                 applySteerZero(i, zeros[i]);
             }
-            tracer.traceInfo(moduleName, "Steer zeros saved and applied: %s", Arrays.toString(zeros));
+            if (saved)
+            {
+                tracer.traceInfo(moduleName, "Steer zeros saved and applied: %s", Arrays.toString(zeros));
+            }
+            else
+            {
+                tracer.traceErr(
+                    moduleName, "Steer zeros applied but NOT saved, they are lost at the next restart: %s",
+                    Arrays.toString(zeros));
+                success = false;
+            }
             if (swerveInfo.steerEncoderMode == SteerEncoderMode.SyncToMotorEncoder)
             {
                 tracer.traceWarn(
@@ -597,16 +608,26 @@ public class FrcSwerveBase extends FrcRobotBase
      * This method saves the calibration data to a file on the Robot Controller.
      *
      * @param zeros specifies the steering zero calibration data to be saved.
+     * @return true if successful, false if there is no file path or the file can't be written.
      */
-    public void saveSteeringCalibrationData(double[] zeros)
+    public boolean saveSteeringCalibrationData(double[] zeros)
     {
+        boolean success = false;
+
+        if (swerveInfo.steerZerosFilePath == null)
+        {
+            tracer.traceWarn(moduleName, "There is no steering calibration data file path.");
+            return false;
+        }
+
         try (PrintStream out = new PrintStream(new FileOutputStream(swerveInfo.steerZerosFilePath)))
         {
             for (int i = 0; i < zeros.length; i++)
             {
                 out.println(swerveInfo.steerEncoderNames[i] + ": " + zeros[i]);
             }
-            out.close();
+            // PrintStream doesn't throw exceptions when it can't write.
+            success = !out.checkError();
             tracer.traceInfo(
                 moduleName,
                 "SteeringCalibrationData" + Arrays.toString(swerveInfo.steerEncoderNames) +
@@ -614,8 +635,10 @@ public class FrcSwerveBase extends FrcRobotBase
         }
         catch (FileNotFoundException e)
         {
-            TrcDbgTrace.printThreadStack();
+            tracer.traceErr(moduleName, "Can't create the steering calibration data file: %s", e.getMessage());
         }
+
+        return success;
     }   //saveSteeringCalibrationData
 
     /**
@@ -630,21 +653,19 @@ public class FrcSwerveBase extends FrcRobotBase
 
         if (swerveInfo.steerZerosFilePath != null)
         {
-            String line = null;
-
             try (Scanner in = new Scanner(new FileReader(swerveInfo.steerZerosFilePath)))
             {
                 steerZeros = new double[swerveInfo.steerEncoderNames.length];
 
                 for (int i = 0; i < steerZeros.length; i++)
                 {
-                    line = in.nextLine();
+                    String line = in.hasNextLine()? in.nextLine(): "";
                     int colonPos = line.indexOf(':');
                     String name = colonPos == -1 ? null : line.substring(0, colonPos);
 
                     if (name == null || !name.equals(swerveInfo.steerEncoderNames[i]))
                     {
-                        throw new RuntimeException("Invalid steer encoder name: " + line);
+                        throw new IllegalArgumentException("invalid steer encoder name in line \"" + line + "\"");
                     }
 
                     steerZeros[i] = Double.parseDouble(line.substring(colonPos + 1));
@@ -659,9 +680,13 @@ public class FrcSwerveBase extends FrcRobotBase
                 tracer.traceWarn(moduleName, "Steering calibration data file not found, using built-in defaults.");
                 steerZeros = null;
             }
-            catch (NumberFormatException e)
+            catch (IllegalArgumentException e)
             {
-                throw new RuntimeException("Invalid zero position value: " + line);
+                // A line is missing or wrong, or it has a bad number.
+                tracer.traceErr(
+                    moduleName, "Bad steering calibration data file %s, using built-in defaults, calibrate again: %s",
+                    swerveInfo.steerZerosFilePath, e.getMessage());
+                steerZeros = null;
             }
         }
 
