@@ -262,8 +262,8 @@ public class FrcSwerveBase extends FrcRobotBase
             swerveModules[MotorIndex.BackLeft.value], swerveModules[MotorIndex.BackRight.value]);
         if (swerveInfo.odometryType == OdometryType.AbsoluteOdometry && swerveInfo.absoluteOdometry == null)
         {
-            // Use WpiOdometry.
-            driveBase.setDriveBaseOdometry(driveBase, null, null);
+            // Use WpiOdometry. Its heading wraps at +/-180 degrees, but the turn PID controllers need it continuous.
+            driveBase.setDriveBaseOdometry(driveBase, -180.0, 180.0);
         }
         super.configDriveBase(driveBase);
         this.dashboard = FrcDashboard.getInstance();
